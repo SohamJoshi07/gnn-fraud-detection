@@ -1,0 +1,1134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SENTINEL — GNN Financial Crime Detection</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400;700;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg:       #020608;
+    --bg1:      #060d10;
+    --bg2:      #0a1520;
+    --bg3:      #0f1f2e;
+    --accent:   #00ffe0;
+    --accent2:  #ff3f6c;
+    --accent3:  #ffc300;
+    --dim:      #1a3045;
+    --text:     #c8e6f0;
+    --muted:    #4a7a8a;
+    --grid:     rgba(0,255,224,0.04);
+    --glow:     0 0 20px rgba(0,255,224,0.3);
+    --glow2:    0 0 20px rgba(255,63,108,0.4);
+  }
+
+  * { margin:0; padding:0; box-sizing:border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Space Mono', monospace;
+    font-size: 12px;
+    overflow-x: hidden;
+    cursor: crosshair;
+  }
+
+  /* Scanline overlay */
+  body::before {
+    content:'';
+    position:fixed; inset:0; z-index:999; pointer-events:none;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(0,0,0,0.08) 2px,
+      rgba(0,0,0,0.08) 4px
+    );
+  }
+
+  /* Grid background */
+  body::after {
+    content:'';
+    position:fixed; inset:0; z-index:0; pointer-events:none;
+    background-image:
+      linear-gradient(var(--grid) 1px, transparent 1px),
+      linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+    background-size: 40px 40px;
+  }
+
+  /* ── HEADER ── */
+  header {
+    position: fixed; top:0; left:0; right:0; z-index:100;
+    height: 56px;
+    background: linear-gradient(180deg, rgba(2,6,8,0.98) 0%, rgba(2,6,8,0.85) 100%);
+    border-bottom: 1px solid rgba(0,255,224,0.15);
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 28px;
+    backdrop-filter: blur(12px);
+  }
+
+  .logo {
+    font-family: 'Syne', sans-serif;
+    font-weight: 800;
+    font-size: 20px;
+    letter-spacing: 0.15em;
+    color: var(--accent);
+    text-shadow: var(--glow);
+    display: flex; align-items: center; gap: 12px;
+  }
+
+  .logo-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--accent);
+    box-shadow: var(--glow);
+    animation: pulse-dot 1.5s ease-in-out infinite;
+  }
+
+  @keyframes pulse-dot {
+    0%,100% { opacity:1; transform:scale(1); }
+    50%      { opacity:0.4; transform:scale(0.6); }
+  }
+
+  .header-right { display:flex; align-items:center; gap:24px; }
+
+  .status-pill {
+    display:flex; align-items:center; gap:6px;
+    padding: 4px 12px; border-radius:2px;
+    border: 1px solid rgba(0,255,224,0.2);
+    font-size:10px; letter-spacing:0.1em; color:var(--muted);
+  }
+
+  .status-pill .dot {
+    width:6px; height:6px; border-radius:50%;
+    background:var(--accent); box-shadow:var(--glow);
+    animation: pulse-dot 2s infinite;
+  }
+
+  .clock { font-size:11px; color:var(--muted); letter-spacing:0.05em; }
+
+  /* ── MAIN LAYOUT ── */
+  main {
+    margin-top: 56px;
+    display: grid;
+    grid-template-columns: 280px 1fr 280px;
+    grid-template-rows: auto auto auto;
+    gap: 1px;
+    background: rgba(0,255,224,0.06);
+    min-height: calc(100vh - 56px);
+    position: relative; z-index:1;
+  }
+
+  .panel {
+    background: var(--bg1);
+    padding: 20px;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .panel::before {
+    content:'';
+    position:absolute; top:0; left:0; right:0;
+    height:1px;
+    background: linear-gradient(90deg, transparent, rgba(0,255,224,0.4), transparent);
+  }
+
+  .panel-title {
+    font-family:'Syne',sans-serif;
+    font-size:10px; font-weight:700;
+    letter-spacing:0.2em; text-transform:uppercase;
+    color:var(--muted);
+    margin-bottom:16px;
+    display:flex; align-items:center; gap:8px;
+  }
+
+  .panel-title::before {
+    content:'';
+    width:16px; height:1px;
+    background: var(--accent);
+    box-shadow: var(--glow);
+  }
+
+  /* ── GRAPH CANVAS (CENTER) ── */
+  .graph-panel {
+    grid-column: 2;
+    grid-row: 1 / 3;
+    padding: 0;
+    background: var(--bg);
+    position: relative;
+  }
+
+  #graphCanvas {
+    width: 100%; height: 100%;
+    display:block;
+  }
+
+  .graph-overlay {
+    position:absolute; top:20px; left:20px;
+    font-size:10px; color:var(--muted); letter-spacing:0.05em;
+  }
+
+  .graph-overlay span { color:var(--accent); }
+
+  /* ── STAT CARDS ── */
+  .stats-row {
+    display:grid; grid-template-columns:1fr 1fr;
+    gap:1px; background:rgba(0,255,224,0.06);
+  }
+
+  .stat-card {
+    background: var(--bg1);
+    padding: 16px 20px;
+    position:relative; overflow:hidden;
+  }
+
+  .stat-card::after {
+    content:'';
+    position:absolute; bottom:0; left:0;
+    height:2px; background:var(--accent);
+    animation: scan-line 3s ease-in-out infinite;
+    box-shadow: var(--glow);
+  }
+
+  @keyframes scan-line {
+    0%   { width:0; opacity:0; }
+    20%  { opacity:1; }
+    80%  { opacity:1; }
+    100% { width:100%; opacity:0; }
+  }
+
+  .stat-card:nth-child(2)::after { animation-delay:0.5s; background:var(--accent2); box-shadow:var(--glow2); }
+  .stat-card:nth-child(3)::after { animation-delay:1s; }
+  .stat-card:nth-child(4)::after { animation-delay:1.5s; background:var(--accent3); }
+
+  .stat-label {
+    font-size:9px; letter-spacing:0.2em; color:var(--muted);
+    text-transform:uppercase; margin-bottom:8px;
+  }
+
+  .stat-value {
+    font-family:'Syne',sans-serif; font-size:32px; font-weight:800;
+    line-height:1; color:var(--accent);
+    text-shadow: var(--glow);
+  }
+
+  .stat-card:nth-child(2) .stat-value { color:var(--accent2); text-shadow:var(--glow2); }
+  .stat-card:nth-child(4) .stat-value { color:var(--accent3); text-shadow:0 0 20px rgba(255,195,0,0.4); }
+
+  .stat-delta {
+    font-size:10px; color:var(--muted); margin-top:6px;
+  }
+  .stat-delta.up   { color:#00ffa3; }
+  .stat-delta.down { color:var(--accent2); }
+
+  /* ── MODEL COMPARISON ── */
+  .model-bars { display:flex; flex-direction:column; gap:10px; }
+
+  .model-row { display:flex; flex-direction:column; gap:4px; }
+
+  .model-name {
+    display:flex; justify-content:space-between;
+    font-size:10px; color:var(--text); letter-spacing:0.05em;
+  }
+
+  .model-name span { color:var(--accent); }
+
+  .bar-track {
+    height:6px; background:var(--dim); border-radius:1px;
+    overflow:hidden; position:relative;
+  }
+
+  .bar-fill {
+    height:100%; border-radius:1px;
+    position:relative; width:0;
+    transition: width 1.5s cubic-bezier(0.16,1,0.3,1);
+  }
+
+  .bar-fill::after {
+    content:'';
+    position:absolute; right:0; top:-1px;
+    width:3px; height:8px; border-radius:1px;
+    background:inherit; filter:brightness(2);
+    box-shadow: 0 0 8px currentColor;
+  }
+
+  .gcn-bar  { background: linear-gradient(90deg, var(--muted), var(--accent)); }
+  .sage-bar { background: linear-gradient(90deg, var(--muted), #a78bfa); }
+  .gat-bar  { background: linear-gradient(90deg, var(--muted), var(--accent2)); }
+
+  /* ── ALERT FEED ── */
+  .alert-feed {
+    display:flex; flex-direction:column; gap:6px;
+    max-height: 260px; overflow-y:auto;
+  }
+
+  .alert-feed::-webkit-scrollbar { width:2px; }
+  .alert-feed::-webkit-scrollbar-thumb { background:var(--dim); }
+
+  .alert-item {
+    display:grid; grid-template-columns:auto 1fr auto;
+    gap:10px; align-items:start;
+    padding:10px 12px;
+    background:var(--bg2);
+    border-left:2px solid transparent;
+    border-radius:1px;
+    animation: slide-in 0.3s ease;
+    cursor:pointer;
+    transition: background 0.2s;
+  }
+
+  .alert-item:hover { background:var(--bg3); }
+
+  @keyframes slide-in {
+    from { opacity:0; transform:translateX(-10px); }
+    to   { opacity:1; transform:translateX(0); }
+  }
+
+  .alert-item.high  { border-left-color:var(--accent2); }
+  .alert-item.med   { border-left-color:var(--accent3); }
+  .alert-item.low   { border-left-color:var(--muted); }
+
+  .alert-id   { font-size:9px; color:var(--muted); font-family:'Space Mono'; }
+  .alert-desc { font-size:10px; color:var(--text); line-height:1.5; }
+  .alert-prob {
+    font-family:'Syne',sans-serif; font-size:13px; font-weight:700;
+    text-align:right;
+  }
+
+  .alert-item.high .alert-prob { color:var(--accent2); text-shadow:var(--glow2); }
+  .alert-item.med  .alert-prob { color:var(--accent3); }
+  .alert-item.low  .alert-prob { color:var(--muted); }
+
+  .alert-time { font-size:9px; color:var(--muted); margin-top:2px; }
+
+  /* ── BOTTOM FULL-WIDTH ── */
+  .bottom-row {
+    grid-column: 1 / -1;
+    display:grid; grid-template-columns:1fr 1fr 1fr;
+    gap:1px; background:rgba(0,255,224,0.06);
+  }
+
+  /* ── MINI CHART ── */
+  .sparkline-wrap { position:relative; height:80px; margin-top:8px; }
+  #sparkCanvas, #recallCanvas, #epochCanvas { width:100%; height:100%; display:block; }
+
+  /* ── EXPLAINER PANEL ── */
+  .explainer-grid {
+    display:grid; grid-template-columns:1fr 1fr;
+    gap:8px; margin-top:8px;
+  }
+
+  .feat-row {
+    display:flex; justify-content:space-between; align-items:center;
+    padding:6px 0; border-bottom:1px solid var(--dim);
+    font-size:10px;
+  }
+
+  .feat-name { color:var(--muted); }
+  .feat-bar-wrap { flex:1; margin:0 10px; height:4px; background:var(--dim); border-radius:2px; }
+  .feat-bar-inner { height:100%; border-radius:2px; background:var(--accent); }
+  .feat-val { color:var(--accent); font-size:10px; min-width:32px; text-align:right; }
+
+  /* ── TABS ── */
+  .tab-row { display:flex; gap:1px; margin-bottom:16px; }
+  .tab {
+    padding:6px 14px; font-size:9px; letter-spacing:0.15em;
+    text-transform:uppercase; cursor:pointer;
+    background:var(--dim); color:var(--muted);
+    border:none; font-family:'Space Mono',monospace;
+    transition:all 0.2s;
+  }
+  .tab.active { background:rgba(0,255,224,0.1); color:var(--accent); border-bottom:1px solid var(--accent); }
+  .tab:hover:not(.active) { background:var(--bg3); color:var(--text); }
+
+  /* ── SEARCH ── */
+  .search-row {
+    display:flex; gap:8px; margin-bottom:16px;
+  }
+
+  .txn-input {
+    flex:1; background:var(--bg2);
+    border:1px solid var(--dim); border-radius:1px;
+    padding:8px 12px; color:var(--text);
+    font-family:'Space Mono',monospace; font-size:11px;
+    outline:none; transition:border 0.2s;
+  }
+
+  .txn-input:focus { border-color:rgba(0,255,224,0.4); box-shadow:0 0 0 2px rgba(0,255,224,0.06); }
+
+  .txn-input::placeholder { color:var(--muted); }
+
+  .scan-btn {
+    padding:8px 16px; background:rgba(0,255,224,0.08);
+    border:1px solid rgba(0,255,224,0.3); color:var(--accent);
+    font-family:'Space Mono',monospace; font-size:10px; letter-spacing:0.1em;
+    cursor:pointer; border-radius:1px; transition:all 0.2s;
+    text-transform:uppercase;
+  }
+
+  .scan-btn:hover { background:rgba(0,255,224,0.15); box-shadow:var(--glow); }
+
+  /* ── RESULT CARD ── */
+  .result-card {
+    background:var(--bg2); border:1px solid var(--dim); border-radius:1px;
+    padding:14px; display:none;
+  }
+
+  .result-card.show { display:block; animation:slide-in 0.3s ease; }
+
+  .result-header {
+    display:flex; justify-content:space-between; align-items:center;
+    margin-bottom:12px;
+  }
+
+  .result-txn { font-size:10px; color:var(--muted); }
+  .result-verdict {
+    font-family:'Syne',sans-serif; font-size:14px; font-weight:700;
+    padding:4px 10px; border-radius:1px;
+  }
+
+  .result-verdict.fraud { color:var(--accent2); border:1px solid var(--accent2); background:rgba(255,63,108,0.08); }
+  .result-verdict.legit { color:var(--accent); border:1px solid var(--accent); background:rgba(0,255,224,0.08); }
+
+  .gauge-wrap { display:flex; align-items:center; gap:12px; margin-bottom:12px; }
+
+  .gauge-track {
+    flex:1; height:8px; background:var(--dim); border-radius:4px; overflow:hidden;
+  }
+
+  .gauge-fill {
+    height:100%; border-radius:4px; transition:width 1s cubic-bezier(0.16,1,0.3,1);
+    background:linear-gradient(90deg, var(--accent), var(--accent2));
+  }
+
+  .gauge-label { font-family:'Syne',sans-serif; font-size:18px; font-weight:700; min-width:52px; text-align:right; }
+
+  /* ── SCROLLBAR ── */
+  ::-webkit-scrollbar { width:4px; height:4px; }
+  ::-webkit-scrollbar-track { background:transparent; }
+  ::-webkit-scrollbar-thumb { background:var(--dim); border-radius:2px; }
+
+  /* ── CORNER DECOR ── */
+  .corner {
+    position:absolute;
+    width:12px; height:12px;
+    border-color:var(--accent);
+    border-style:solid;
+    opacity:0.4;
+  }
+  .corner.tl { top:8px; left:8px; border-width:1px 0 0 1px; }
+  .corner.tr { top:8px; right:8px; border-width:1px 1px 0 0; }
+  .corner.bl { bottom:8px; left:8px; border-width:0 0 1px 1px; }
+  .corner.br { bottom:8px; right:8px; border-width:0 1px 1px 0; }
+
+  /* ── NODES LIVE COUNT ── */
+  .live-counter {
+    font-family:'Syne',sans-serif; font-size:42px; font-weight:800;
+    color:var(--accent); text-shadow:var(--glow); line-height:1;
+  }
+
+  .terminal-line {
+    font-size:9px; color:var(--muted); margin-top:4px; letter-spacing:0.05em;
+  }
+
+  .terminal-line .blink { animation:blink 1s step-end infinite; }
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0} }
+
+  /* epoch label */
+  .epoch-badge {
+    display:inline-block; padding:2px 8px;
+    border:1px solid rgba(167,139,250,0.3);
+    color:#a78bfa; font-size:9px; letter-spacing:0.1em;
+    margin-top:8px;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <div class="logo-dot"></div>
+    SENTINEL
+    <span style="font-size:11px;color:var(--muted);font-weight:400;letter-spacing:0.05em;">/ GNN FRAUD INTELLIGENCE</span>
+  </div>
+  <div class="header-right">
+    <div class="status-pill"><div class="dot"></div> LIVE MONITORING</div>
+    <div class="status-pill" style="border-color:rgba(255,63,108,0.2)">
+      <div class="dot" style="background:var(--accent2);box-shadow:var(--glow2);animation-delay:0.5s"></div>
+      3 ACTIVE RINGS
+    </div>
+    <div class="clock" id="clock">--:--:--</div>
+  </div>
+</header>
+
+<main>
+
+  <!-- LEFT COL: Stats + Model Comparison -->
+  <div style="display:flex;flex-direction:column;gap:1px;background:rgba(0,255,224,0.06);">
+
+    <!-- Stat cards -->
+    <div class="stats-row">
+      <div class="stat-card">
+        <div class="corner tl"></div><div class="corner tr"></div>
+        <div class="corner bl"></div><div class="corner br"></div>
+        <div class="stat-label">Transactions</div>
+        <div class="stat-value" id="stat-txn">0</div>
+        <div class="stat-delta up" id="stat-txn-d">+0/s</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Fraud Flagged</div>
+        <div class="stat-value" id="stat-fraud">0</div>
+        <div class="stat-delta down" id="stat-fraud-d">0.00%</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Graph Nodes</div>
+        <div class="stat-value" id="stat-nodes">0</div>
+        <div class="stat-delta" id="stat-edges" style="color:var(--muted)">0 edges</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Best AUC-PR</div>
+        <div class="stat-value" id="stat-auc">—</div>
+        <div class="stat-delta" id="stat-model" style="color:var(--accent3)">GAT MODEL</div>
+      </div>
+    </div>
+
+    <!-- Model comparison -->
+    <div class="panel" style="flex:1;">
+      <div class="panel-title">Model performance</div>
+      <div class="model-bars">
+        <div class="model-row">
+          <div class="model-name">GCN <span id="gcn-val">0.000</span></div>
+          <div class="bar-track"><div class="bar-fill gcn-bar" id="gcn-bar"></div></div>
+        </div>
+        <div class="model-row">
+          <div class="model-name">GraphSAGE <span id="sage-val">0.000</span></div>
+          <div class="bar-track"><div class="bar-fill sage-bar" id="sage-bar"></div></div>
+        </div>
+        <div class="model-row">
+          <div class="model-name" style="color:var(--accent2)">GAT <span id="gat-val">0.000</span></div>
+          <div class="bar-track"><div class="bar-fill gat-bar" id="gat-bar"></div></div>
+        </div>
+        <div style="margin-top:8px;font-size:9px;color:var(--muted);">AUC-PR score</div>
+      </div>
+
+      <div style="margin-top:20px;" class="panel-title">Recall @500</div>
+      <div class="model-bars">
+        <div class="model-row">
+          <div class="model-name">GCN <span id="r-gcn">0.00</span></div>
+          <div class="bar-track"><div class="bar-fill gcn-bar" id="rb-gcn"></div></div>
+        </div>
+        <div class="model-row">
+          <div class="model-name">GraphSAGE <span id="r-sage">0.00</span></div>
+          <div class="bar-track"><div class="bar-fill sage-bar" id="rb-sage"></div></div>
+        </div>
+        <div class="model-row">
+          <div class="model-name" style="color:var(--accent2)">GAT <span id="r-gat">0.00</span></div>
+          <div class="bar-track"><div class="bar-fill gat-bar" id="rb-gat"></div></div>
+        </div>
+      </div>
+
+      <div style="margin-top:20px;" class="panel-title">Training curve</div>
+      <div class="sparkline-wrap"><canvas id="epochCanvas"></canvas></div>
+      <div class="epoch-badge" id="epochBadge">EPOCH 0 / 100</div>
+    </div>
+  </div>
+
+  <!-- CENTER: Graph Canvas -->
+  <div class="graph-panel">
+    <canvas id="graphCanvas"></canvas>
+    <div class="graph-overlay">
+      NODE GRAPH &nbsp;·&nbsp; <span id="overlay-nodes">0</span> TXN &nbsp;·&nbsp; <span id="overlay-edges">0</span> EDGES<br>
+      <span style="font-size:9px;margin-top:4px;display:block;">CLICK NODE TO INSPECT</span>
+    </div>
+    <!-- Legend -->
+    <div style="position:absolute;bottom:16px;left:16px;font-size:9px;color:var(--muted);line-height:2;">
+      <div><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--accent2);margin-right:6px;"></span>FRAUD NODE</div>
+      <div><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--accent3);margin-right:6px;"></span>HIGH RISK</div>
+      <div><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--accent);margin-right:6px;"></span>LEGITIMATE</div>
+    </div>
+  </div>
+
+  <!-- RIGHT COL: Alert feed + Lookup -->
+  <div style="display:flex;flex-direction:column;gap:1px;background:rgba(0,255,224,0.06);">
+
+    <!-- Transaction Lookup -->
+    <div class="panel">
+      <div class="panel-title">Transaction scan</div>
+      <div class="search-row">
+        <input class="txn-input" id="txnInput" type="text" placeholder="TXN ID or card hash...">
+        <button class="scan-btn" onclick="scanTransaction()">SCAN</button>
+      </div>
+      <div class="result-card" id="resultCard">
+        <div class="result-header">
+          <div>
+            <div class="result-txn" id="result-txn-id">TXN #—</div>
+            <div style="font-size:9px;color:var(--muted);margin-top:2px;" id="result-card-info">—</div>
+          </div>
+          <div class="result-verdict" id="result-verdict">—</div>
+        </div>
+        <div class="gauge-wrap">
+          <div class="gauge-track"><div class="gauge-fill" id="gaugeBar" style="width:0%"></div></div>
+          <div class="gauge-label" id="gaugeLabel">0%</div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:9px;">
+          <div style="color:var(--muted);">Connected nodes</div>
+          <div style="color:var(--accent);text-align:right;" id="result-degree">—</div>
+          <div style="color:var(--muted);">Shared card</div>
+          <div style="color:var(--text);text-align:right;" id="result-card1">—</div>
+          <div style="color:var(--muted);">Avg nbr risk</div>
+          <div style="color:var(--text);text-align:right;" id="result-nbr-risk">—</div>
+          <div style="color:var(--muted);">Amount</div>
+          <div style="color:var(--accent3);text-align:right;" id="result-amt">—</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Alert feed -->
+    <div class="panel" style="flex:1;">
+      <div class="panel-title">Live alert feed</div>
+      <div class="alert-feed" id="alertFeed"></div>
+    </div>
+  </div>
+
+  <!-- BOTTOM ROW: Sparklines -->
+  <div class="bottom-row">
+    <div class="panel">
+      <div class="panel-title">Fraud probability · rolling 60s</div>
+      <div class="sparkline-wrap"><canvas id="sparkCanvas"></canvas></div>
+      <div class="terminal-line">STREAMING · <span class="blink">▮</span></div>
+    </div>
+    <div class="panel">
+      <div class="panel-title">Precision-recall curve</div>
+      <div class="sparkline-wrap"><canvas id="prCanvas"></canvas></div>
+      <div class="terminal-line" id="prLabel">AUC-PR: —</div>
+    </div>
+    <div class="panel">
+      <div class="panel-title">Top feature importance</div>
+      <div id="featList" style="margin-top:8px;"></div>
+    </div>
+  </div>
+
+</main>
+
+<script>
+// ── CLOCK ─────────────────────────────────────────────────────────────
+setInterval(()=>{
+  const n=new Date();
+  document.getElementById('clock').textContent=
+    n.toTimeString().slice(0,8)+' UTC';
+},1000);
+
+// ── DEMO DATA ─────────────────────────────────────────────────────────
+const MODELS = {
+  GCN:  { auc:0.847, f1:0.731, recall500:0.68 },
+  SAGE: { auc:0.891, f1:0.762, recall500:0.74 },
+  GAT:  { auc:0.934, f1:0.803, recall500:0.81 },
+};
+
+const FEATURES = [
+  { name:'TransactionAmt', imp:0.94 },
+  { name:'card1',          imp:0.87 },
+  { name:'V258',           imp:0.76 },
+  { name:'C1',             imp:0.71 },
+  { name:'addr1',          imp:0.65 },
+  { name:'D1',             imp:0.58 },
+  { name:'P_emaildomain',  imp:0.49 },
+];
+
+// ── COUNTERS ─────────────────────────────────────────────────────────
+let txnCount=590540, fraudCount=20663;
+const nodeCount=892, edgeCount=14320;
+
+function animCount(el,from,to,dur=1400){
+  const start=performance.now();
+  const step=ts=>{
+    const p=Math.min((ts-start)/dur,1);
+    const ease=1-Math.pow(1-p,4);
+    el.textContent=Math.round(from+(to-from)*ease).toLocaleString();
+    if(p<1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+window.addEventListener('DOMContentLoaded',()=>{
+  animCount(document.getElementById('stat-txn'),0,txnCount);
+  animCount(document.getElementById('stat-fraud'),0,fraudCount,1600);
+  animCount(document.getElementById('stat-nodes'),0,nodeCount,1800);
+  document.getElementById('stat-edges').textContent=edgeCount.toLocaleString()+' edges';
+  document.getElementById('overlay-nodes').textContent=nodeCount.toLocaleString();
+  document.getElementById('overlay-edges').textContent=edgeCount.toLocaleString();
+
+  const frate=(fraudCount/txnCount*100).toFixed(2);
+  document.getElementById('stat-fraud-d').textContent=frate+'% fraud rate';
+
+  // Model bars
+  setTimeout(()=>{
+    setBar('gcn-bar','gcn-val',MODELS.GCN.auc);
+    setBar('sage-bar','sage-val',MODELS.SAGE.auc);
+    setBar('gat-bar','gat-val',MODELS.GAT.auc);
+    setBar('rb-gcn','r-gcn',MODELS.GCN.recall500,'rb-gcn');
+    setBar('rb-sage','r-sage',MODELS.SAGE.recall500,'rb-sage');
+    setBar('rb-gat','r-gat',MODELS.GAT.recall500,'rb-gat');
+
+    document.getElementById('stat-auc').textContent='0.934';
+
+    // animate val
+    let v=0; const iv=setInterval(()=>{
+      v=Math.min(v+0.01,0.934);
+      document.getElementById('stat-auc').textContent=v.toFixed(3);
+      if(v>=0.934) clearInterval(iv);
+    },20);
+  },600);
+
+  buildFeatureList();
+  drawPRCurve();
+  drawEpochCurve();
+  drawSparkline();
+  startAlertFeed();
+  startCounterTick();
+  initGraph();
+});
+
+function setBar(barId,valId,val){
+  document.getElementById(barId).style.width=(val*100)+'%';
+  let v=0;
+  const iv=setInterval(()=>{
+    v=Math.min(v+0.005,val);
+    document.getElementById(valId).textContent=v.toFixed(3);
+    if(v>=val) clearInterval(iv);
+  },16);
+}
+
+// ── COUNTER TICK ──────────────────────────────────────────────────────
+function startCounterTick(){
+  setInterval(()=>{
+    const n=Math.floor(Math.random()*4)+1;
+    txnCount+=n;
+    const isFraud=Math.random()<0.035;
+    if(isFraud) fraudCount++;
+    document.getElementById('stat-txn').textContent=txnCount.toLocaleString();
+    document.getElementById('stat-txn-d').textContent='+'+n+'/s';
+    if(isFraud) document.getElementById('stat-fraud').textContent=fraudCount.toLocaleString();
+  },800);
+}
+
+// ── FEATURE LIST ──────────────────────────────────────────────────────
+function buildFeatureList(){
+  const el=document.getElementById('featList');
+  FEATURES.forEach(f=>{
+    const pct=Math.round(f.imp*100);
+    el.innerHTML+=`
+      <div class="feat-row">
+        <div class="feat-name">${f.name}</div>
+        <div class="feat-bar-wrap">
+          <div class="feat-bar-inner" style="width:${pct}%;transition:width 1.5s cubic-bezier(0.16,1,0.3,1)"></div>
+        </div>
+        <div class="feat-val">${pct}%</div>
+      </div>`;
+  });
+}
+
+// ── SPARKLINE ─────────────────────────────────────────────────────────
+let sparkData = Array.from({length:60},()=>Math.random()*0.08);
+
+function drawSparkline(){
+  const c=document.getElementById('sparkCanvas');
+  const w=c.offsetWidth, h=c.offsetHeight;
+  c.width=w*devicePixelRatio; c.height=h*devicePixelRatio;
+  const ctx=c.getContext('2d');
+  ctx.scale(devicePixelRatio,devicePixelRatio);
+
+  const max=0.15, min=0;
+  const pts=sparkData.map((v,i)=>({ x:i/(sparkData.length-1)*w, y:h-(v-min)/(max-min)*h*0.85-4 }));
+
+  // Fill gradient
+  const grad=ctx.createLinearGradient(0,0,0,h);
+  grad.addColorStop(0,'rgba(0,255,224,0.2)');
+  grad.addColorStop(1,'rgba(0,255,224,0)');
+  ctx.beginPath(); ctx.moveTo(pts[0].x,h);
+  pts.forEach(p=>ctx.lineTo(p.x,p.y));
+  ctx.lineTo(pts[pts.length-1].x,h); ctx.closePath();
+  ctx.fillStyle=grad; ctx.fill();
+
+  // Line
+  ctx.beginPath(); ctx.moveTo(pts[0].x,pts[0].y);
+  pts.forEach(p=>ctx.lineTo(p.x,p.y));
+  ctx.strokeStyle='rgba(0,255,224,0.8)';
+  ctx.lineWidth=1.5; ctx.stroke();
+
+  // Spikes (fraud events)
+  pts.forEach(p=>{
+    if(sparkData[pts.indexOf(p)]>0.06){
+      ctx.beginPath();
+      ctx.arc(p.x,p.y,2.5,0,Math.PI*2);
+      ctx.fillStyle='#ff3f6c';
+      ctx.shadowColor='#ff3f6c'; ctx.shadowBlur=6;
+      ctx.fill();
+      ctx.shadowBlur=0;
+    }
+  });
+}
+
+setInterval(()=>{
+  sparkData.shift();
+  sparkData.push(Math.random()*0.1+(Math.random()<0.035?0.08:0));
+  drawSparkline();
+},900);
+
+// ── PR CURVE ─────────────────────────────────────────────────────────
+function drawPRCurve(){
+  const c=document.getElementById('prCanvas');
+  const w=c.offsetWidth, h=c.offsetHeight;
+  c.width=w*devicePixelRatio; c.height=h*devicePixelRatio;
+  const ctx=c.getContext('2d');
+  ctx.scale(devicePixelRatio,devicePixelRatio);
+
+  const pad=8;
+  const curves=[
+    { pts: genPRCurve(0.847), color:'rgba(0,255,224,0.5)',  label:'GCN' },
+    { pts: genPRCurve(0.891), color:'rgba(167,139,250,0.6)',label:'SAGE'},
+    { pts: genPRCurve(0.934), color:'rgba(255,63,108,0.9)', label:'GAT' },
+  ];
+
+  curves.forEach(({pts,color})=>{
+    const grad=ctx.createLinearGradient(0,0,w,0);
+    grad.addColorStop(0,color.replace('0.9','0.05').replace('0.6','0.05').replace('0.5','0.05'));
+    grad.addColorStop(1,color);
+
+    ctx.beginPath();
+    ctx.moveTo(pad+pts[0][0]*(w-2*pad), h-pad-pts[0][1]*(h-2*pad));
+    pts.forEach(([r,p])=>ctx.lineTo(pad+r*(w-2*pad), h-pad-p*(h-2*pad)));
+    ctx.strokeStyle=color; ctx.lineWidth=1.5; ctx.stroke();
+  });
+
+  document.getElementById('prLabel').textContent='AUC-PR: GCN 0.847 · SAGE 0.891 · GAT 0.934';
+}
+
+function genPRCurve(auc){
+  const pts=[];
+  for(let r=0;r<=1;r+=0.02){
+    const p=Math.max(0, Math.min(1, auc*(1-r*0.5)+Math.random()*0.02-0.01));
+    pts.push([r,p]);
+  }
+  return pts;
+}
+
+// ── EPOCH CURVE ───────────────────────────────────────────────────────
+let epochStep=0;
+const epochHistory=[];
+for(let i=0;i<100;i++){
+  epochHistory.push({
+    gcn:  0.65+Math.min(0.197,i/100*0.25)+Math.random()*0.005,
+    sage: 0.68+Math.min(0.211,i/100*0.27)+Math.random()*0.005,
+    gat:  0.71+Math.min(0.224,i/100*0.29)+Math.random()*0.004,
+  });
+}
+
+function drawEpochCurve(){
+  const c=document.getElementById('epochCanvas');
+  const w=c.offsetWidth, h=c.offsetHeight;
+  c.width=w*devicePixelRatio; c.height=h*devicePixelRatio;
+  const ctx=c.getContext('2d');
+  ctx.scale(devicePixelRatio,devicePixelRatio);
+
+  const slice=epochHistory.slice(0,epochStep+1);
+  const pad=4;
+
+  [
+    {key:'gcn', color:'rgba(0,255,224,0.6)'},
+    {key:'sage',color:'rgba(167,139,250,0.7)'},
+    {key:'gat', color:'rgba(255,63,108,0.9)'},
+  ].forEach(({key,color})=>{
+    if(slice.length<2) return;
+    ctx.beginPath();
+    slice.forEach((d,i)=>{
+      const x=pad+i/(epochHistory.length-1)*(w-2*pad);
+      const y=h-pad-(d[key]-0.6)/(0.95-0.6)*(h-2*pad);
+      i===0?ctx.moveTo(x,y):ctx.lineTo(x,y);
+    });
+    ctx.strokeStyle=color; ctx.lineWidth=1.5; ctx.stroke();
+  });
+
+  document.getElementById('epochBadge').textContent=`EPOCH ${epochStep} / 100`;
+}
+
+if(epochStep<100){
+  const iv=setInterval(()=>{
+    epochStep=Math.min(epochStep+1,100);
+    drawEpochCurve();
+    if(epochStep>=100) clearInterval(iv);
+  },60);
+}
+
+// ── ALERT FEED ────────────────────────────────────────────────────────
+const alertTemplates=[
+  { risk:'high', desc:'Ring pattern detected — 7 shared card1 nodes',   base:0.92 },
+  { risk:'high', desc:'Velocity anomaly — 23 txns in 4 minutes',        base:0.87 },
+  { risk:'med',  desc:'Email domain mismatch with device fingerprint',   base:0.61 },
+  { risk:'high', desc:'Billing addr shared with known fraud cluster',    base:0.94 },
+  { risk:'med',  desc:'Unusual amount pattern — cents signature match',  base:0.58 },
+  { risk:'low',  desc:'Geographic deviation from user baseline',         base:0.31 },
+  { risk:'high', desc:'GAT attention spike on 5-hop neighbourhood',      base:0.89 },
+  { risk:'med',  desc:'Device fingerprint reused across 12 accounts',    base:0.67 },
+];
+
+let alertCount=0;
+function addAlert(){
+  const t=alertTemplates[Math.floor(Math.random()*alertTemplates.length)];
+  const prob=(t.base+Math.random()*0.06-0.03).toFixed(3);
+  const tid=(Math.floor(Math.random()*900000)+3000000).toString();
+  const now=new Date();
+  const ts=now.toTimeString().slice(0,8);
+
+  const feed=document.getElementById('alertFeed');
+  const div=document.createElement('div');
+  div.className=`alert-item ${t.risk}`;
+  div.innerHTML=`
+    <div>
+      <div class="alert-id">#${tid}</div>
+      <div class="alert-time">${ts}</div>
+    </div>
+    <div class="alert-desc">${t.desc}</div>
+    <div>
+      <div class="alert-prob">${prob}</div>
+      <div style="font-size:8px;color:var(--muted);text-align:right;margin-top:2px;">${t.risk.toUpperCase()}</div>
+    </div>`;
+  div.onclick=()=>populateLookup(tid,prob,t);
+  feed.prepend(div);
+  while(feed.children.length>12) feed.lastChild.remove();
+  alertCount++;
+}
+
+function startAlertFeed(){
+  addAlert(); addAlert(); addAlert();
+  setInterval(()=>{
+    if(Math.random()<0.4) addAlert();
+  },1800);
+}
+
+function populateLookup(tid,prob,t){
+  document.getElementById('txnInput').value=tid;
+  scanTransactionWith(tid,parseFloat(prob),t.risk);
+}
+
+// ── TRANSACTION SCAN ─────────────────────────────────────────────────
+function scanTransaction(){
+  const val=document.getElementById('txnInput').value.trim();
+  if(!val) return;
+  const prob=0.3+Math.random()*0.6;
+  const risk=prob>0.7?'high':prob>0.4?'med':'low';
+  scanTransactionWith(val,prob,risk);
+}
+
+function scanTransactionWith(tid,prob,risk){
+  const card=document.getElementById('resultCard');
+  card.className='result-card';
+  void card.offsetWidth;
+  card.className='result-card show';
+
+  document.getElementById('result-txn-id').textContent='TXN #'+tid;
+  document.getElementById('result-card-info').textContent='CARD: ****'+Math.floor(1000+Math.random()*9000)+' · '+['Visa','Mastercard','Amex'][Math.floor(Math.random()*3)];
+
+  const verdict=document.getElementById('result-verdict');
+  verdict.className='result-verdict '+(prob>0.5?'fraud':'legit');
+  verdict.textContent=prob>0.5?'FRAUD DETECTED':'LEGITIMATE';
+
+  const gauge=document.getElementById('gaugeBar');
+  gauge.style.width='0%';
+  setTimeout(()=>{ gauge.style.width=(prob*100)+'%'; },50);
+
+  const lbl=document.getElementById('gaugeLabel');
+  let v=0; const iv=setInterval(()=>{
+    v=Math.min(v+prob/30,prob);
+    lbl.textContent=Math.round(v*100)+'%';
+    lbl.style.color=v>0.5?'var(--accent2)':'var(--accent)';
+    if(v>=prob) clearInterval(iv);
+  },16);
+
+  document.getElementById('result-degree').textContent=Math.floor(5+Math.random()*30);
+  document.getElementById('result-card1').textContent=Math.floor(1000+Math.random()*9000);
+  document.getElementById('result-nbr-risk').textContent=(0.2+Math.random()*0.5).toFixed(3);
+  document.getElementById('result-amt').textContent='$'+(10+Math.random()*2000).toFixed(2);
+}
+
+// ── GRAPH SIMULATION ──────────────────────────────────────────────────
+function initGraph(){
+  const canvas=document.getElementById('graphCanvas');
+  const ctx=canvas.getContext('2d');
+
+  function resize(){
+    canvas.width=canvas.offsetWidth;
+    canvas.height=canvas.offsetHeight;
+  }
+  resize();
+  new ResizeObserver(resize).observe(canvas);
+
+  // Generate nodes
+  const N=120;
+  const nodes=[];
+  for(let i=0;i<N;i++){
+    const fraud=Math.random()<0.035;
+    const highRisk=!fraud&&Math.random()<0.08;
+    nodes.push({
+      x: 80+Math.random()*(canvas.width-160),
+      y: 80+Math.random()*(canvas.height-160),
+      vx:(Math.random()-0.5)*0.3,
+      vy:(Math.random()-0.5)*0.3,
+      r: fraud?7:highRisk?5:3.5,
+      fraud, highRisk,
+      prob: fraud?0.85+Math.random()*0.15:highRisk?0.4+Math.random()*0.3:Math.random()*0.3,
+      selected:false,
+      pulse:0,
+    });
+  }
+
+  // Edges: connect if prob-adjacent or random clusters
+  const edges=[];
+  // Fraud rings: connect fraud nodes
+  const fraudNodes=nodes.filter(n=>n.fraud);
+  for(let i=0;i<fraudNodes.length;i++){
+    for(let j=i+1;j<fraudNodes.length;j++){
+      if(Math.random()<0.6) edges.push([nodes.indexOf(fraudNodes[i]),nodes.indexOf(fraudNodes[j])]);
+    }
+  }
+  // Normal edges
+  for(let i=0;i<N;i++){
+    const k=Math.floor(1+Math.random()*3);
+    for(let c=0;c<k;c++){
+      const j=Math.floor(Math.random()*N);
+      if(j!==i) edges.push([i,j]);
+    }
+  }
+
+  let selectedNode=null;
+  let hoverNode=null;
+  let frame=0;
+
+  canvas.addEventListener('click',e=>{
+    const rect=canvas.getBoundingClientRect();
+    const mx=e.clientX-rect.left, my=e.clientY-rect.top;
+    selectedNode=null;
+    nodes.forEach((n,i)=>{
+      const d=Math.hypot(n.x-mx,n.y-my);
+      if(d<n.r+6){ selectedNode=i; n.pulse=1; }
+    });
+  });
+
+  canvas.addEventListener('mousemove',e=>{
+    const rect=canvas.getBoundingClientRect();
+    const mx=e.clientX-rect.left, my=e.clientY-rect.top;
+    hoverNode=null;
+    nodes.forEach((n,i)=>{
+      if(Math.hypot(n.x-mx,n.y-my)<n.r+8) hoverNode=i;
+    });
+    canvas.style.cursor=hoverNode!==null?'pointer':'crosshair';
+  });
+
+  function draw(){
+    const W=canvas.width, H=canvas.height;
+    ctx.clearRect(0,0,W,H);
+    frame++;
+
+    // Physics
+    nodes.forEach(n=>{
+      n.x+=n.vx; n.y+=n.vy;
+      if(n.x<n.r||n.x>W-n.r) n.vx*=-1;
+      if(n.y<n.r||n.y>H-n.r) n.vy*=-1;
+      if(n.pulse>0) n.pulse=Math.max(0,n.pulse-0.03);
+    });
+
+    // Edges
+    edges.forEach(([a,b])=>{
+      const na=nodes[a], nb=nodes[b];
+      const isFraudEdge=na.fraud||nb.fraud;
+      const isSelected=selectedNode===a||selectedNode===b;
+      const dist=Math.hypot(na.x-nb.x,na.y-nb.y);
+      if(dist>250) return;
+
+      ctx.beginPath();
+      ctx.moveTo(na.x,na.y);
+      ctx.lineTo(nb.x,nb.y);
+
+      if(isSelected){
+        ctx.strokeStyle='rgba(0,255,224,0.5)';
+        ctx.lineWidth=1;
+      } else if(isFraudEdge){
+        const alpha=0.1+0.1*Math.sin(frame*0.05+a);
+        ctx.strokeStyle=`rgba(255,63,108,${alpha})`;
+        ctx.lineWidth=0.8;
+      } else {
+        ctx.strokeStyle='rgba(0,255,224,0.04)';
+        ctx.lineWidth=0.5;
+      }
+      ctx.stroke();
+    });
+
+    // Pulse ring on selected
+    if(selectedNode!==null){
+      const n=nodes[selectedNode];
+      const phase=(frame%80)/80;
+      const pr=n.r+phase*30;
+      ctx.beginPath();
+      ctx.arc(n.x,n.y,pr,0,Math.PI*2);
+      ctx.strokeStyle=`rgba(0,255,224,${0.4*(1-phase)})`;
+      ctx.lineWidth=1;
+      ctx.stroke();
+    }
+
+    // Fraud ring pulse
+    fraudNodes.forEach((fn,i)=>{
+      const phase=((frame+i*15)%60)/60;
+      const pr=fn.r+phase*20;
+      ctx.beginPath();
+      ctx.arc(fn.x,fn.y,pr,0,Math.PI*2);
+      ctx.strokeStyle=`rgba(255,63,108,${0.5*(1-phase)})`;
+      ctx.lineWidth=1;
+      ctx.stroke();
+    });
+
+    // Nodes
+    nodes.forEach((n,i)=>{
+      const isHov=hoverNode===i;
+      const isSel=selectedNode===i;
+      const r=n.r*(isSel?1.6:isHov?1.3:1);
+
+      // Glow
+      if(n.fraud){
+        const grd=ctx.createRadialGradient(n.x,n.y,0,n.x,n.y,r*3);
+        grd.addColorStop(0,'rgba(255,63,108,0.3)');
+        grd.addColorStop(1,'rgba(255,63,108,0)');
+        ctx.beginPath(); ctx.arc(n.x,n.y,r*3,0,Math.PI*2);
+        ctx.fillStyle=grd; ctx.fill();
+      }
+
+      ctx.beginPath();
+      ctx.arc(n.x,n.y,r,0,Math.PI*2);
+
+      if(n.fraud){
+        ctx.fillStyle='#ff3f6c';
+        ctx.shadowColor='#ff3f6c'; ctx.shadowBlur=12;
+      } else if(n.highRisk){
+        ctx.fillStyle='#ffc300';
+        ctx.shadowColor='#ffc300'; ctx.shadowBlur=8;
+      } else {
+        ctx.fillStyle=`rgba(0,255,224,${0.3+n.prob*0.5})`;
+        ctx.shadowColor='rgba(0,255,224,0.3)'; ctx.shadowBlur=4;
+      }
+      ctx.fill();
+      ctx.shadowBlur=0;
+
+      if(isSel){
+        ctx.strokeStyle='#fff';
+        ctx.lineWidth=1.5; ctx.stroke();
+      }
+    });
+
+    requestAnimationFrame(draw);
+  }
+  draw();
+}
+
+// Handle keyboard ENTER for scan
+document.getElementById('txnInput').addEventListener('keydown',e=>{ if(e.key==='Enter') scanTransaction(); });
+</script>
+</body>
+</html>

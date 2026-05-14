@@ -1,0 +1,20 @@
+# Data — never commit raw CSVs (too large, Kaggle TOS)
+data/
+*.csv
+
+# Models — too large for GitHub
+models/
+*.pt
+*.pkl
+
+# Python
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.venv/
+*.zip
+{data,src,notebooks,dashboard,models,outputs}/
+.env
+
+# Outputs
+outputs/
